@@ -1,0 +1,79 @@
+name: Test & Build
+
+on:
+  pull_request:
+    branches:
+      - master
+      - main
+      - dev
+  push:
+    branches:
+      - master
+      - main
+      - dev
+
+jobs:
+  build:
+    runs-on: macos-latest
+
+    steps:
+      # Checkout code
+      - name: Clone repository
+        uses: actions/checkout@v4
+
+      # Setup Java 17 (LTS) - khớp với Java 8 compatibility của dự án
+      - name: Setup Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'zulu'
+          java-version: '17'
+          cache: 'gradle'
+
+      # Setup Flutter
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: 'stable'
+          cache: true
+
+      # Verify Flutter installation
+      - name: Verify Flutter
+        run: |
+          flutter --version
+          flutter doctor -v
+
+      # Get dependencies với cache
+      - name: Get Flutter packages
+        run: flutter pub get
+
+      # Analyze code
+      - name: Check for lints
+        run: flutter analyze
+
+      # Run tests
+      - name: Run all tests
+        run: flutter test
+
+      # Build Android APK
+      - name: Build APK
+        run: flutter build apk --release
+
+      # Build iOS IPA (no codesign cho CI)
+      - name: Build iOS IPA
+        run: flutter build ipa --release --no-codesign
+
+      # Compress iOS build
+      - name: Compress iOS build
+        run: |
+          cd build
+          tar -czf ios_build.tar.gz ios
+
+      # Upload artifacts
+      - name: Upload Artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: ci-cd-example-builds
+          path: |
+            build/app/outputs/flutter-apk/app-release.apk
+            build/ios_build.tar.gz
+          retention-days: 30
