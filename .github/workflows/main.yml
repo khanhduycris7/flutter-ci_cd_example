@@ -1,4 +1,4 @@
-name: Test & Build
+name: Flutter CI/CD
 
 on:
   pull_request:
@@ -13,67 +13,115 @@ on:
       - dev
 
 jobs:
-  build:
-    runs-on: macos-latest
+  # Job 1: Test và Analyze
+  test:
+    name: Test & Analyze
+    runs-on: ubuntu-latest
 
     steps:
-      # Checkout code
-      - name: Clone repository
+      - name: Checkout code
         uses: actions/checkout@v4
 
-      # Setup Java 17 (LTS) - khớp với Java 8 compatibility của dự án
       - name: Setup Java
         uses: actions/setup-java@v4
         with:
           distribution: 'zulu'
           java-version: '17'
-          cache: 'gradle'
 
-      # Setup Flutter
-      - name: Set up Flutter
+      - name: Setup FVM
+        uses: kuhnroyal/flutter-fvm-config-action@v2
+
+      - name: Setup Flutter with FVM
         uses: subosito/flutter-action@v2
         with:
-          channel: 'stable'
+          flutter-version: ${{ env.FLUTTER_VERSION }}
           cache: true
 
-      # Verify Flutter installation
-      - name: Verify Flutter
-        run: |
-          flutter --version
-          flutter doctor -v
+      - name: Flutter version
+        run: flutter --version
 
-      # Get dependencies với cache
-      - name: Get Flutter packages
+      - name: Install dependencies
         run: flutter pub get
 
-      # Analyze code
-      - name: Check for lints
+      - name: Analyze code
         run: flutter analyze
 
-      # Run tests
-      - name: Run all tests
+      - name: Run tests
         run: flutter test
 
-      # Build Android APK
+  # Job 2: Build Android
+  build-android:
+    name: Build Android APK
+    needs: test
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Setup Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'zulu'
+          java-version: '17'
+
+      - name: Setup FVM
+        uses: kuhnroyal/flutter-fvm-config-action@v2
+
+      - name: Setup Flutter with FVM
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          cache: true
+
+      - name: Install dependencies
+        run: flutter pub get
+
       - name: Build APK
         run: flutter build apk --release
 
-      # Build iOS IPA (no codesign cho CI)
-      - name: Build iOS IPA
-        run: flutter build ipa --release --no-codesign
-
-      # Compress iOS build
-      - name: Compress iOS build
-        run: |
-          cd build
-          tar -czf ios_build.tar.gz ios
-
-      # Upload artifacts
-      - name: Upload Artifacts
+      - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: ci-cd-example-builds
-          path: |
-            build/app/outputs/flutter-apk/app-release.apk
-            build/ios_build.tar.gz
+          name: android-apk
+          path: build/app/outputs/flutter-apk/app-release.apk
+          retention-days: 30
+
+  # Job 3: Build iOS
+  build-ios:
+    name: Build iOS IPA
+    needs: test
+    runs-on: macos-latest
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Setup FVM
+        uses: kuhnroyal/flutter-fvm-config-action@v2
+
+      - name: Setup Flutter with FVM
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          cache: true
+
+      - name: Install dependencies
+        run: flutter pub get
+
+      - name: Build iOS (no codesign)
+        run: flutter build ios --release --no-codesign
+
+      - name: Create IPA archive
+        run: |
+          cd build/ios/iphoneos
+          mkdir Payload
+          cp -r Runner.app Payload/
+          zip -r app-release.ipa Payload
+
+      - name: Upload IPA
+        uses: actions/upload-artifact@v4
+        with:
+          name: ios-ipa
+          path: build/ios/iphoneos/app-release.ipa
           retention-days: 30
